@@ -159,3 +159,20 @@ npm run seed:dev
 - 公開中でも、機微度・個人情報の指定が定義と違うものは、下書きに戻して直し、承認をやり直す（閲覧者に見えるものが変わるため）。説明やタグの違いは直さない。列の説明は、まだ空のものだけを入れる
 
 テストでは本物のAIを呼ばない。単体テストは決まった返答を返す偽物のクライアントを使い、DBのテストは提案の内容を直接DB関数に渡す。APIキーなしで画面を確かめるときは `AI_SUGGESTER=fake npm run dev` で起動する。
+
+### 質問への回答を評価する
+
+`eval/qa-cases.json` の14問を、閲覧者とスチュワードの両方で実行し、指標（coverage の正解率と混同行列、検索の再現率、引用の再現率・適合率、足りないデータの一致）と、モデルごとのトークン数・費用の目安を表にする。**本物のAPIを呼ぶため費用がかかる**（planner に Haiku 4.5、answerer に Sonnet 5.5 で1回 $0.3 前後）。`npm test` には含めない。
+
+```bash
+npm run eval:qa -- --planner claude-haiku-4-5 --answerer claude-sonnet-5-5
+# カンマ区切りで複数渡すと、すべての組み合わせを実行する
+npm run eval:qa -- --planner claude-haiku-4-5,claude-haiku-5-5 --answerer claude-sonnet-5-5,claude-opus-5-5
+```
+
+- 先に `npm run seed:dev` でサンプルの5つを公開中にしておく
+- `.env.local` に `ALLOW_DB_TESTS=1`、`ANTHROPIC_API_KEY`、閲覧者（`TEST_VIEWER_*`）とスチュワード（`TEST_STEWARD_*`）が要る。`AI_SUGGESTER=fake` のときは動かない
+- 実行前に呼び出し回数の見込みを表示して確認する。`--yes` を付けると確認を省く
+- DBは読むだけで、何も書き換えない
+- 結果は `eval/results/<日時>.json` と `.md` に保存する（gitには含めない）。残しておきたい結果は `docs/eval-results.md` に日付付きで書き写す
+- 役割で結果が違った問題も表示する。planner の出すキーワードは実行ごとに揺れるので、違いがすべてRLSのせいとは限らない
