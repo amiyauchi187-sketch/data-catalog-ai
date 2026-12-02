@@ -24,7 +24,7 @@ export function toAskView(question: string, result: AskResult): AskView {
     question,
     coverage: result.coverage,
     answer: result.answer,
-    missing_data: result.coverage === 'partial' ? result.missing_data : [],
+    missing_data: result.coverage === 'none' ? [] : result.missing_data,
     sources: result.sources.map((s) => ({ ...s, href: datasetHref(s.id) })),
     keywords: result.keywords,
   };

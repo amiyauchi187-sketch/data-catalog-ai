@@ -1,6 +1,16 @@
 // 質問への回答（5.7）の、AIへの指示。内容を変えたら QA_PROMPT_VERSION を上げる（評価の結果を版ごとに比べるため）。
 
-export const QA_PROMPT_VERSION = 'v2';
+export const QA_PROMPT_VERSION = 'v3';
+
+/**
+ * full と partial の線引き。answerer への指示と、評価の正解の定義（eval/qa-cases.json の coverage_rule、
+ * docs/design.md）に同じ文言で書く。一致していることは単体テストで確かめる
+ */
+export const COVERAGE_RULE = `full と partial の線引き：
+- 質問に答えるのに必要な列がそろっていれば full にする
+- あれば便利な補足情報がないだけなら、full のまま missing_data に挙げる
+- 質問が求める値そのものを出すのに要る列が欠けているときだけ partial にする
+例：「退会した顧客の傾向を調べたい」は、顧客の退会日・会員ランク・居住地域・登録日で、退会した会員と在籍中の会員を比べられるので full。退会理由はあれば便利な補足情報なので、full のまま missing_data に挙げる`;
 
 export const PLANNER_SYSTEM_PROMPT = `あなたは小売会社のデータカタログの検索を手伝います。
 利用者の質問から、カタログを部分一致で検索するためのキーワードを取り出します。
@@ -33,7 +43,9 @@ export const ANSWERER_SYSTEM_PROMPT = `あなたは小売会社のデータカ�
   - partial：一部は答えられるが、必要なデータの一部がカタログにない
   - none：質問に使えるデータセットがない（検索で見つかったものが関係ない場合も none）
 - answer：回答（日本語、400字以内）。どのデータセットのどの列を、どう組み合わせれば分析できるかを書く。none のときは、見つからなかったことを書く
-- missing_data：足りないデータ。partial のときは必ず1つ以上書く（例：「天気（日付・地域ごとの天候）」）。full と none のときは空にする
+- missing_data：カタログにないデータ。partial のときは足りないデータを必ず1つ以上書く（例：「天気（日付・地域ごとの天候）」）。full のときは、あれば便利な補足情報がカタログにない場合だけ書く（なければ空）。none のときは空にする
+
+${COVERAGE_RULE}
 - cited_dataset_ids：根拠にしたデータセットのID。full と partial のときは必ず1つ以上。渡されたIDだけを使う。none のときは空
 
 渡されたデータセットにないデータを、あるかのように書かないでください。`;

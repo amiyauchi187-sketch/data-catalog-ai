@@ -2,6 +2,7 @@
 // - 引用は検索で見つかったIDだけを残す
 // - full／partial なのに有効な引用が0件なら none として扱う（根拠のない回答は出さない）
 // - partial なのに足りないデータが空ならエラー
+// - full でも、カタログにない補足情報（missing_data）は残す（COVERAGE_RULE の線引き）
 
 import { COVERAGES, type Coverage, type QaAnswer } from './answer-schema.ts';
 
@@ -39,6 +40,6 @@ export function validateAnswer(raw: unknown, allowedIds: string[]): AnswerCheck 
   }
   return {
     ok: true,
-    value: { coverage: obj.coverage, answer, missing_data: obj.coverage === 'partial' ? missing : [], cited_dataset_ids: cited },
+    value: { coverage: obj.coverage, answer, missing_data: missing, cited_dataset_ids: cited },
   };
 }

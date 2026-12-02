@@ -568,7 +568,7 @@ export interface DatasetRetriever {
 |---|---|
 | `coverage` | `full`（カタログのデータで答えられる）、`partial`（一部しか答えられない）、`none`（該当するデータがない） |
 | `answer` | 回答文（400字以内）。どの列をどう使うかを書く |
-| `missing_data` | 足りないデータ。`partial` のときは1件以上必須。それ以外は空 |
+| `missing_data` | カタログにないデータ。`partial` のときは足りないデータを1件以上必須。`full` のときは、あれば便利な補足情報がカタログにない場合だけ書く。`none` のときは空 |
 | `cited_dataset_ids` | 根拠にしたデータセットのID。`full`／`partial` のときは1件以上 |
 
 構造化出力では「coverage によって必須」を書けないので、⑤でアプリが確かめる（`src/lib/qa/validate-answer.ts`）。
@@ -576,6 +576,17 @@ export interface DatasetRetriever {
 - 引用IDは②の結果に含まれるものだけ残し、ほかは捨てる
 - `full`／`partial` なのに有効な引用が0件なら、`none` として扱う（根拠のない回答は出さない）
 - `partial` なのに `missing_data` が空なら、返答に問題があるとしてエラーにする
+- `full` の `missing_data` は残し、画面では「カタログにない補足情報」として出す（`partial` では「足りないデータ」）
+
+full と partial の線引き。answerer への指示（`src/lib/qa/prompt.ts` の `COVERAGE_RULE`）と、評価の正解の定義（`eval/qa-cases.json` の `coverage_rule`）に同じ文言で書く。3か所の一致は単体テストで確かめる（2026-12-03 に追加。評価で、問6の判定が役割によって full／partial に揺れたため）：
+
+```text
+full と partial の線引き：
+- 質問に答えるのに必要な列がそろっていれば full にする
+- あれば便利な補足情報がないだけなら、full のまま missing_data に挙げる
+- 質問が求める値そのものを出すのに要る列が欠けているときだけ partial にする
+例：「退会した顧客の傾向を調べたい」は、顧客の退会日・会員ランク・居住地域・登録日で、退会した会員と在籍中の会員を比べられるので full。退会理由はあれば便利な補足情報なので、full のまま missing_data に挙げる
+```
 - `none` のときは引用と `missing_data` を無視し、「カタログに該当するデータセットは見つかりませんでした」と表示する
 
 ### モデルと呼び出し

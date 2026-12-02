@@ -34,7 +34,7 @@ export function buildAnswerJsonSchema(datasetIds: string[]): Record<string, unkn
     properties: {
       coverage: { type: 'string', enum: [...COVERAGES] },
       answer: { type: 'string', description: '回答（日本語、400字以内）' },
-      missing_data: { type: 'array', items: { type: 'string' }, description: '足りないデータ。partial のときだけ書く' },
+      missing_data: { type: 'array', items: { type: 'string' }, description: 'カタログにないデータ。partial は足りないデータ、full はあれば便利な補足情報。none は空' },
       cited_dataset_ids: { type: 'array', items: idItems, description: '根拠にしたデータセットのID' },
     },
   };

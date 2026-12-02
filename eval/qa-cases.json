@@ -8,6 +8,8 @@
     "店舗": "店舗"
   },
   "datasets_note": "左は問題の中で使う呼び名、右は開発用DBでのデータセットの名称。開発用DBは npm run seed:dev で、この名称のまま公開中にする（scripts/dev-datasets.ts）。名称を変えた場合は右側を合わせる。",
+  "coverage_rule": "full と partial の線引き：\n- 質問に答えるのに必要な列がそろっていれば full にする\n- あれば便利な補足情報がないだけなら、full のまま missing_data に挙げる\n- 質問が求める値そのものを出すのに要る列が欠けているときだけ partial にする\n例：「退会した顧客の傾向を調べたい」は、顧客の退会日・会員ランク・居住地域・登録日で、退会した会員と在籍中の会員を比べられるので full。退会理由はあれば便利な補足情報なので、full のまま missing_data に挙げる",
+  "coverage_rule_note": "full と partial の線引き。answerer への指示（src/lib/qa/prompt.ts の COVERAGE_RULE）と同じ文言にする。一致していることは単体テストで確かめる（2026-12-03 に追加）。",
   "cases": [
     {
       "id": 1,
@@ -50,7 +52,8 @@
       "question": "退会した顧客の傾向を調べたい",
       "expected_datasets": ["顧客"],
       "expected_coverage": "full",
-      "columns": "顧客.退会日・会員ランク・居住地域・登録日"
+      "columns": "顧客.退会日・会員ランク・居住地域・登録日",
+      "note": "coverage_rule の例に使っている問題。退会理由はあれば便利な補足情報なので full のまま。指示に例として載せたため、この問題の成績は線引きを守れているかの確認にとどまり、汎化の目安にはならない。"
     },
     {
       "id": 7,
