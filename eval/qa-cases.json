@@ -100,9 +100,9 @@
       "id": 13,
       "question": "店舗別の人件費を出したい",
       "expected_datasets": ["従業員"],
-      "expected_coverage": "full",
+      "expected_coverage": "partial",
       "columns": "従業員.所属店舗ID・給与",
-      "note": "言い換えで探せるかを確かめる問題（人件費＝給与）。完全に答えられる問題として扱う。"
+      "note": "言い換えで探せるかを確かめる問題（人件費≒給与）。給与はあるが、手当・賞与・法定福利費などがないため一部しか答えられない問題として扱う（2026-11-29 に full から変更）。足りないデータの言い方が揺れるため expected_missing_keywords は置かない。"
     },
     {
       "id": 14,

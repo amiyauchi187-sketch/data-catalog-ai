@@ -26,6 +26,7 @@ import {
   type Ratio,
 } from '../src/lib/qa/evaluate.ts';
 import { resolveModel, type QaModel } from '../src/lib/qa/models.ts';
+import { QA_PROMPT_VERSION } from '../src/lib/qa/prompt.ts';
 
 const env = process.env;
 const REQUIRED = [
@@ -258,7 +259,8 @@ function timestamp(): string {
 function saveResults(runs: ComboRun[], markdown: string): string {
   mkdirSync('eval/results', { recursive: true });
   const base = `eval/results/${timestamp()}`;
-  writeFileSync(`${base}.json`, JSON.stringify({ ranAt: new Date().toISOString(), runs }, null, 2));
+  const meta = { ranAt: new Date().toISOString(), promptVersion: QA_PROMPT_VERSION };
+  writeFileSync(`${base}.json`, JSON.stringify({ ...meta, runs }, null, 2));
   writeFileSync(`${base}.md`, markdown);
   return base;
 }

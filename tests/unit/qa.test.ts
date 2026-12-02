@@ -11,7 +11,7 @@ import { toContextDataset } from '../../src/lib/qa/build-context.ts';
 import { buildRequest, collectUsage, readJson } from '../../src/lib/qa/claude-call.ts';
 import { resolveQaModels } from '../../src/lib/qa/create-qa.ts';
 import { createFakeAnswerer } from '../../src/lib/qa/fake-answerer.ts';
-import { createKeywordRetriever, mergeHits } from '../../src/lib/qa/keyword-retriever.ts';
+import { createKeywordRetriever, mergeHits, splitCompound } from '../../src/lib/qa/keyword-retriever.ts';
 import type { CatalogReader, ColumnRow, DatasetRow } from '../../src/lib/qa/load-datasets.ts';
 import { createFakePlanner, normalizeKeywords, toQueryPlan } from '../../src/lib/qa/query-planner.ts';
 import type { Answerer } from '../../src/lib/qa/answer-schema.ts';
@@ -102,6 +102,40 @@ test('上位の件数で打ち切り、列・サンプル・タグを付ける�
   const orders = result.datasets[0];
   assert.deepEqual(orders.tags, ['売上']);
   assert.deepEqual(orders.columns[0].samples, []);
+});
+
+test('複合語を漢字とカタカナの境目で分ける。英数字・1文字・ありふれた言葉は使わない', () => {
+  assert.deepEqual(splitCompound('商品カテゴリ'), ['商品', 'カテゴリ']);
+  assert.deepEqual(splitCompound('会員ランク'), ['会員', 'ランク']);
+  assert.deepEqual(splitCompound('顧客ID'), ['顧客']);
+  assert.deepEqual(splitCompound('販売数量'), []);
+  assert.deepEqual(splitCompound('カテゴリ'), []);
+  assert.deepEqual(splitCompound('売上データ'), ['売上']);
+  assert.deepEqual(splitCompound('店カテゴリ'), ['カテゴリ']);
+});
+
+test('0件のキーワードは分けた語で探し直し、1つのキーワード分として数える', async () => {
+  const { reader, searched } = fakeReader({ 商品: [SHOPS, ORDERS], カテゴリ: [SHOPS], 売上: [ORDERS] });
+  const planner = createFakePlanner({ keywords: ['商品カテゴリ', '売上'], domains: [] });
+  const result = await createKeywordRetriever(reader, planner).retrieve('質問', { limit: 5 });
+
+  assert.deepEqual(searched.sort(), ['カテゴリ', '商品', '商品カテゴリ', '売上'].sort());
+  assert.deepEqual(result.keywords, ['商品カテゴリ', '商品', 'カテゴリ', '売上']);
+  // 分けた語の両方に当たった店舗も、1つのキーワード分（1点）として数える
+  assert.deepEqual(
+    result.datasets.map((d) => [d.id, d.score]),
+    [
+      ['ds-orders', 2],
+      ['ds-shops', 1],
+    ],
+  );
+});
+
+test('当たったキーワードは分けずにそのまま使う', async () => {
+  const { reader, searched } = fakeReader({ 会員ランク: [MEMBERS] });
+  const planner = createFakePlanner({ keywords: ['会員ランク'], domains: [] });
+  await createKeywordRetriever(reader, planner).retrieve('質問', { limit: 5 });
+  assert.deepEqual(searched, ['会員ランク']);
 });
 
 test('キーワードを整える：空・長すぎ・ありふれた言葉・重複を捨て、5個までにする', () => {

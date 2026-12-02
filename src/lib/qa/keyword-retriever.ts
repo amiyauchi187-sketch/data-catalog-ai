@@ -1,9 +1,11 @@
 // キーワード検索で関係するデータセットを探す（DatasetRetriever の実装）。
 // 質問からキーワードを取り出し、キーワードごとに search_datasets を呼んで結果を合わせ、当たった数で並べる。
+// 検索は「キーワードが本文に含まれるか」の部分一致なので、キーワードの方が長い複合語（商品カテゴリ）は
+// 列名（カテゴリ）に当たらない。0件のときだけ、漢字とカタカナの境目で分けた語で探し直す。
 
 import type { ColumnSample, Domain } from '../../types/database.ts';
 import type { CatalogReader, ColumnRow, DatasetRow } from './load-datasets.ts';
-import type { QueryPlanner } from './query-planner.ts';
+import { normalizeKeywords, type QueryPlanner } from './query-planner.ts';
 import type { DatasetRetriever, RetrievedColumn, RetrievedDataset } from './retriever.ts';
 
 /** ドメインが合ったときの加点。キーワード1つ分より小さくし、並べ替えの同点を崩すだけに使う */
@@ -25,6 +27,53 @@ export function mergeHits(resultsByKeyword: DatasetRow[][], domains: Domain[]): 
     if (hit.row.domain && domains.includes(hit.row.domain)) hit.score += DOMAIN_BONUS;
   }
   return [...hits.values()].sort((a, b) => b.score - a.score || a.row.name.localeCompare(b.row.name, 'ja'));
+}
+
+type CharKind = 'han' | 'katakana' | 'other';
+
+function charKind(ch: string): CharKind {
+  if (/[\p{Script=Han}々]/u.test(ch)) return 'han';
+  if (/[\p{Script=Katakana}ー]/u.test(ch)) return 'katakana';
+  return 'other';
+}
+
+/** 文字の種類が同じところでまとめる（例：商品カテゴリ → 商品／カテゴリ） */
+function splitByCharKind(word: string): { kind: CharKind; text: string }[] {
+  const runs: { kind: CharKind; text: string }[] = [];
+  for (const ch of word) {
+    const kind = charKind(ch);
+    const last = runs.at(-1);
+    if (last && last.kind === kind) last.text += ch;
+    else runs.push({ kind, text: ch });
+  }
+  return runs;
+}
+
+/**
+ * 複合語を、漢字とカタカナの境目で分ける。分けられなければ空。
+ * 英数字の部分（ID など）はどのデータセットにも当たるので使わない。1文字の部分とありふれた言葉も捨てる
+ */
+export function splitCompound(word: string): string[] {
+  const runs = splitByCharKind(word);
+  if (runs.length < 2) return [];
+  const parts = runs.filter((r) => r.kind !== 'other' && [...r.text].length >= 2).map((r) => r.text);
+  return normalizeKeywords(parts).filter((p) => p !== word);
+}
+
+function uniqueById(rows: DatasetRow[]): DatasetRow[] {
+  return [...new Map(rows.map((r) => [r.id, r])).values()];
+}
+
+/** 1つのキーワードで探す。0件なら分けた語で探し直し、その結果を1つのキーワード分として返す */
+export async function searchKeyword(
+  reader: CatalogReader,
+  keyword: string,
+): Promise<{ rows: DatasetRow[]; terms: string[] }> {
+  const rows = await reader.searchPublished(keyword);
+  const parts = rows.length === 0 ? splitCompound(keyword) : [];
+  if (parts.length === 0) return { rows, terms: [keyword] };
+  const partRows = await Promise.all(parts.map((p) => reader.searchPublished(p)));
+  return { rows: uniqueById(partRows.flat()), terms: [keyword, ...parts] };
 }
 
 /** 列とサンプルを、データセットごとの列の一覧にする。サンプルが返らなかった列（RLSで隠れた列）は空 */
@@ -62,10 +111,14 @@ export function createKeywordRetriever(reader: CatalogReader, planner: QueryPlan
   return {
     async retrieve(question, { limit }) {
       const { plan, calls } = await planner.plan(question);
-      const results = await Promise.all(plan.keywords.map((k) => reader.searchPublished(k)));
-      const hits = mergeHits(results, plan.domains).slice(0, limit);
+      const results = await Promise.all(plan.keywords.map((k) => searchKeyword(reader, k)));
+      const hits = mergeHits(
+        results.map((r) => r.rows),
+        plan.domains,
+      ).slice(0, limit);
       const datasets = hits.length > 0 ? await attachDetails(reader, hits) : [];
-      return { datasets, calls, keywords: plan.keywords };
+      // 確認用に、分けて探し直した語も含めて返す
+      return { datasets, calls, keywords: results.flatMap((r) => r.terms) };
     },
   };
 }
