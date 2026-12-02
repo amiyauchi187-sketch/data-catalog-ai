@@ -20,3 +20,6 @@ next-env.d.ts
 .DS_Store
 *.pem
 npm-debug.log*
+
+# 評価の結果（scripts/eval-qa.ts の出力）
+/eval/results/
