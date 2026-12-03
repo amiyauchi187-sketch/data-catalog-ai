@@ -13,7 +13,8 @@ export type AskView = {
   keywords: string[];
 };
 
-export type AskState = { result: AskView } | { errors: string[]; question?: string } | null;
+/** remaining：今日あと何回質問できるか（回数の上限。src/lib/qa/quota.ts） */
+export type AskState = { result: AskView; remaining: number } | { errors: string[]; question?: string } | null;
 
 export function datasetHref(id: string): string {
   return `/datasets/${encodeURIComponent(id)}`;

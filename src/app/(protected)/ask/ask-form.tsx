@@ -7,6 +7,7 @@ import { useActionState } from 'react';
 import { COVERAGE_LABELS, type Coverage } from '@/lib/qa/answer-schema';
 import { MAX_QUESTION_LENGTH } from '@/lib/qa/ask';
 import type { AskState, AskView } from '@/lib/qa/ask-view';
+import { QA_DAILY_LIMIT } from '@/lib/qa/quota';
 import { ErrorList, buttonClass, inputClass } from '@/components/form-parts';
 import { askAction } from './actions';
 
@@ -104,11 +105,18 @@ export function AskForm() {
           <button type="submit" disabled={pending} className={buttonClass}>
             {pending ? '回答を作成中…' : '質問する'}
           </button>
-          <span className="text-xs text-slate-500">{MAX_QUESTION_LENGTH}文字以内。質問と回答は保存されません</span>
+          <span className="text-xs text-slate-500">
+            {MAX_QUESTION_LENGTH}文字以内。質問と回答は保存されません。質問は1人1日{QA_DAILY_LIMIT}回まで
+          </span>
         </div>
         <ErrorList state={errors} />
       </form>
-      {state && 'result' in state && <AnswerCard view={state.result} />}
+      {state && 'result' in state && (
+        <>
+          <p className="text-xs text-slate-500">今日はあと{state.remaining}回質問できます</p>
+          <AnswerCard view={state.result} />
+        </>
+      )}
     </div>
   );
 }

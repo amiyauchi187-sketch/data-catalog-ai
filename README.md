@@ -33,7 +33,7 @@ npm install
 ### 2. Supabase（開発用プロジェクト）
 
 1. Supabase で開発用と本番用のプロジェクトを分けて作る
-2. `supabase/migrations/` のSQLを、ファイル名の順に SQL Editor で実行する（テーブル、権限、RLS、DB関数）
+2. `supabase/migrations/` のSQLを、ファイル名の順に SQL Editor で実行する（テーブル、権限、RLS、DB関数）。すでに動いているDBには、後から足されたファイルだけを実行する（例：質問の回数の上限 `20261203000100_qa_quota.sql`）
 3. Authentication の設定で、新規登録（Allow new users to sign up）を無効にする
 4. Authentication > Users で利用者を作る。デモとテストには次の3人が要る（自分の登録は承認できないため、スチュワードは2人）
    - 閲覧者 1人
@@ -57,6 +57,7 @@ npm install
 | `QA_PLANNER_MODEL`、`QA_ANSWERER_MODEL` | 質問への回答で使うモデル（省略可）。初期値は `claude-haiku-4-5`（キーワードの取り出し）と `claude-sonnet-5-5`（回答）。使えるモデルは `src/lib/qa/models.ts` の一覧にあるものだけ |
 | `ALLOW_DB_TESTS` | `1` のときだけ DB のテストを動かす。開発用の `.env.local` にだけ書き、Vercel には設定しない |
 | `TEST_VIEWER_*`、`TEST_STEWARD_*`、`TEST_STEWARD2_*` | DB のテストでログインするアカウント（開発用プロジェクトのみ） |
+| `SEED_TARGET`、`SEED_STEWARD_*`、`SEED_STEWARD2_*` | 本番のDBにサンプルの5つを入れるときだけ使う。`.env.local` には書かず、本番用の `.env.production.local` に書く（下の「本番のDBにサンプルの5つを入れる」） |
 
 Vercel には本番用プロジェクトの `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` と `ANTHROPIC_API_KEY` だけを設定する。
 
@@ -110,6 +111,7 @@ http://localhost:3000 を開き、作った利用者でログインする。
 - 根拠のデータセットはリンクで出る。開いて列の内容を確かめる（AIの回答は誤ることがある）
 - 根拠になるのは公開中のデータセットだけ。閲覧者に隠れているサンプル値はAIに送らない
 - 質問は200文字まで。1回の質問で Claude を2回呼ぶ（キーワードの取り出しと回答）
+- 質問は1人1日20回まで（日本時間で日付が変わると戻る）。回答のあとに、今日あと何回質問できるかが出る。上限に達すると、AIを呼ばずに断る。上限はDBの `qa_daily_limit()`（`supabase/migrations/20261203000100_qa_quota.sql`）で決めていて、画面からは変えられない。スチュワードにも同じ上限がかかる
 
 ### 閲覧する（閲覧者）
 
@@ -158,6 +160,34 @@ npm run seed:dev
 - 何度実行してもよい。公開中のものには触らず、途中で止まったものは続きから進める。以前の英語の名前（`customers` など）で公開中のものは、下書きに戻して日本語の名前に直し、承認をやり直す
 - 説明・タグ・機微度は `scripts/dev-datasets.ts` に書いてある。機微度は `docs/requirements.md` の「対象データ」の表どおり
 - 公開中でも、機微度・個人情報の指定が定義と違うものは、下書きに戻して直し、承認をやり直す（閲覧者に見えるものが変わるため）。説明やタグの違いは直さない。列の説明は、まだ空のものだけを入れる
+
+### 本番のDBにサンプルの5つを入れる
+
+本番の準備のときに、利用者が手で1回実行する。開発用と同じ普通の手順（スチュワードAが登録・入力・承認依頼、スチュワードBが承認）で、開発用と同じ内容（`scripts/dev-datasets.ts`）を入れるので、評価（`docs/eval-results.md`）と同じメタデータになる。
+
+1. 本番のプロジェクトに、スチュワードを2人作っておく（上の「2. Supabase」と同じ手順）
+2. 本番用の環境変数ファイル `.env.production.local` を作る（`.env*` は git に含めない）。中身は次の7つだけにする
+
+   ```
+   SEED_TARGET=production
+   NEXT_PUBLIC_SUPABASE_URL=（本番のURL）
+   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=（本番のキー）
+   SEED_STEWARD_EMAIL=（本番のスチュワードA）
+   SEED_STEWARD_PASSWORD=
+   SEED_STEWARD2_EMAIL=（本番のスチュワードB）
+   SEED_STEWARD2_PASSWORD=
+   ```
+
+3. 実行し、確認で「本番」と入力する
+
+   ```bash
+   npm run seed:prod
+   ```
+
+- `SEED_TARGET=production` がない、または `ALLOW_DB_TESTS` が入っている（開発用の設定を取り違えた）ときは、DBにつなぐ前に止まる
+- すでに公開中のものには触らない。定義と違っていても直さず、違いを表示するだけにする
+- 途中で止まった下書き・承認待ちは、続きから進める。何度実行してもよい
+- 終わったら、`.env.production.local` のスチュワードのパスワードは消してよい（以後は使わない）
 
 テストでは本物のAIを呼ばない。単体テストは決まった返答を返す偽物のクライアントを使い、DBのテストは提案の内容を直接DB関数に渡す。APIキーなしで画面を確かめるときは `AI_SUGGESTER=fake npm run dev` で起動する。
 
