@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEV_DATASETS, type DatasetSpec } from '../../scripts/dev-datasets.ts';
 import { findSensitivityDiffs, type CurrentDataset } from '../../scripts/dataset-diff.ts';
+import { isConfirmed, productionEnvErrors } from '../../scripts/seed-production-guard.ts';
 
 function spec(name: string): DatasetSpec {
   const found = DEV_DATASETS.find((d) => d.name === name);
@@ -80,4 +81,33 @@ test('定義は承認前のDBの検証（check_dataset_ready）を通る組み�
       assert.notEqual(d.columns[name]?.sensitivity, 'public', `${d.name}：個人情報の列「${name}」が公開`);
     }
   }
+});
+
+// ---- 本番用のシードの確認 ----
+
+const PROD_ENV = {
+  SEED_TARGET: 'production',
+  NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co',
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'key',
+  SEED_STEWARD_EMAIL: 'a@example.com',
+  SEED_STEWARD_PASSWORD: 'x',
+  SEED_STEWARD2_EMAIL: 'b@example.com',
+  SEED_STEWARD2_PASSWORD: 'y',
+};
+
+test('本番用のシードは、本番用の環境変数がそろったときだけ動く', () => {
+  assert.deepEqual(productionEnvErrors(PROD_ENV), []);
+  assert.match(productionEnvErrors({ ...PROD_ENV, SEED_TARGET: undefined }).join(), /SEED_TARGET=production/);
+  assert.match(productionEnvErrors({ ...PROD_ENV, SEED_TARGET: 'dev' }).join(), /SEED_TARGET=production/);
+  assert.match(productionEnvErrors({ ...PROD_ENV, SEED_STEWARD2_PASSWORD: '' }).join(), /SEED_STEWARD2_PASSWORD/);
+});
+
+test('開発用の環境変数（ALLOW_DB_TESTS）が混ざっていたら本番用のシードは止める', () => {
+  assert.match(productionEnvErrors({ ...PROD_ENV, ALLOW_DB_TESTS: '1' }).join(), /開発用の環境変数/);
+});
+
+test('確認は「本番」と入力したときだけ通す', () => {
+  assert.equal(isConfirmed('本番'), true);
+  assert.equal(isConfirmed(' 本番 \n'), true);
+  for (const answer of ['', 'y', 'yes', '本番です', 'ほんばん']) assert.equal(isConfirmed(answer), false);
 });
