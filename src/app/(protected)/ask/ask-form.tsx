@@ -1,12 +1,13 @@
 'use client';
 
-// 質問の入力と、回答の表示（回答文、足りないデータ、根拠のデータセットへのリンク）。
+// 質問の入力と、回答の表示（回答文、足りないデータまたは補足情報、根拠のデータセットへのリンク）。
 
 import Link from 'next/link';
 import { useActionState } from 'react';
 import { COVERAGE_LABELS, type Coverage } from '@/lib/qa/answer-schema';
 import { MAX_QUESTION_LENGTH } from '@/lib/qa/ask';
 import type { AskState, AskView } from '@/lib/qa/ask-view';
+import { QA_DAILY_LIMIT } from '@/lib/qa/quota';
 import { ErrorList, buttonClass, inputClass } from '@/components/form-parts';
 import { askAction } from './actions';
 
@@ -29,11 +30,16 @@ function CoverageBadge({ coverage }: { coverage: Coverage }) {
   );
 }
 
-function MissingData({ items }: { items: string[] }) {
+/** partial では答えに足りないデータ、full ではあれば便利な補足情報として出す */
+function missingDataTitle(coverage: Coverage): string {
+  return coverage === 'full' ? 'カタログにない補足情報' : '足りないデータ';
+}
+
+function MissingData({ items, coverage }: { items: string[]; coverage: Coverage }) {
   if (items.length === 0) return null;
   return (
     <div className="space-y-1">
-      <h3 className="text-sm font-bold text-slate-700">足りないデータ</h3>
+      <h3 className="text-sm font-bold text-slate-700">{missingDataTitle(coverage)}</h3>
       <ul className="list-disc pl-5 text-sm">
         {items.map((item) => (
           <li key={item}>{item}</li>
@@ -69,7 +75,7 @@ function AnswerCard({ view }: { view: AskView }) {
         <CoverageBadge coverage={view.coverage} />
       </div>
       <p className="whitespace-pre-wrap text-sm leading-relaxed">{view.answer}</p>
-      <MissingData items={view.missing_data} />
+      <MissingData items={view.missing_data} coverage={view.coverage} />
       <Sources sources={view.sources} />
       {view.keywords.length > 0 && (
         <p className="text-xs text-slate-400">検索に使った言葉：{view.keywords.join('、')}</p>
@@ -99,11 +105,18 @@ export function AskForm() {
           <button type="submit" disabled={pending} className={buttonClass}>
             {pending ? '回答を作成中…' : '質問する'}
           </button>
-          <span className="text-xs text-slate-500">{MAX_QUESTION_LENGTH}文字以内。質問と回答は保存されません</span>
+          <span className="text-xs text-slate-500">
+            {MAX_QUESTION_LENGTH}文字以内。質問と回答は保存されません。質問は1人1日{QA_DAILY_LIMIT}回まで
+          </span>
         </div>
         <ErrorList state={errors} />
       </form>
-      {state && 'result' in state && <AnswerCard view={state.result} />}
+      {state && 'result' in state && (
+        <>
+          <p className="text-xs text-slate-500">今日はあと{state.remaining}回質問できます</p>
+          <AnswerCard view={state.result} />
+        </>
+      )}
     </div>
   );
 }

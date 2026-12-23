@@ -504,13 +504,26 @@ language sql stable security invoker
 - サンプル値は利用者のセッションで読む。RLSで隠れたものは返らないので、隠しているサンプル値はAIに渡らない。さらに送る直前に伏せ直す
 - 根拠のリンクは Claude に書かせない。Claude が返したIDのうち、検索結果に含まれるものだけからアプリが `/datasets/{id}` のリンクを作る
 - 「探す」部分（`DatasetRetriever`）は差し替えられる作りにし、後でベクトル検索に替えられるようにする
-- 質問と回答はDBに保存しない
-- 新しいテーブル、DB関数、マイグレーション、npmパッケージは足さない
+- 質問と回答はDBに保存しない。回数の上限のために、利用者ごと・日ごとの回数だけを数える（下の「回数の上限」）
+- 新しいnpmパッケージは足さない。最初の実装ではテーブル・DB関数も足さなかったが、本番の公開に合わせて回数の上限のための表と関数を足した（2026-12-03）
+
+### 回数の上限
+
+デモの閲覧者のアカウントを公開するため、誰でも何回でも質問できると、AIの費用が際限なく増える。そのため、1人1日（日本時間）あたりの質問の回数に上限をかける（`supabase/migrations/20261203000100_qa_quota.sql`）。
+
+- 上限は 20 回。DB関数 `qa_daily_limit()` に書き、画面や引数からは変えられないようにする（ログイン済みなら誰でもRPCを直接呼べるため、上限を引数で受け取ると意味がない）
+- `consume_qa_question()`（security definer）が、`qa_usage`（利用者・日付・回数）を1つの文で数えて確かめる。上限に達していれば日本語のエラーにし、回数は増やさない。同時に送られても上限を超えない
+- `qa_usage` は画面から読み書きさせない（権限を外し、RLSを有効にしてポリシーを作らない）
+- 回数は、AIを呼ぶ前（①の前）に数える。上限を超えた質問にAIの費用はかからない。質問が途中でエラーになっても1回と数える
+- 役割に関係なく、スチュワードにも同じ上限をかける
+- 画面には、回答のあとに今日の残りの回数を出す。画面の案内に使う上限の数（`QA_DAILY_LIMIT`）とDBの値の一致は、単体テストで確かめる
+- 評価のスクリプト（`scripts/eval-qa.ts`）は、画面のサーバーアクションを通らないので数えない（開発用DBだけで動く）
 
 ### 処理の流れ
 
 ```
 質問
+ └─ ⓪ 回数を数える（consume_qa_question）。上限に達していれば、ここで断る
  └─ ① QueryPlanner（Claude 1回目）：質問 → { keywords[1〜5], domains[] }
  └─ ② KeywordRetriever：キーワードごとに search_datasets を呼び、結果を合わせる
        （利用者のセッション → RLS）。当たったキーワードの数で並べ、上位8件にする
@@ -568,7 +581,7 @@ export interface DatasetRetriever {
 |---|---|
 | `coverage` | `full`（カタログのデータで答えられる）、`partial`（一部しか答えられない）、`none`（該当するデータがない） |
 | `answer` | 回答文（400字以内）。どの列をどう使うかを書く |
-| `missing_data` | 足りないデータ。`partial` のときは1件以上必須。それ以外は空 |
+| `missing_data` | カタログにないデータ。`partial` のときは足りないデータを1件以上必須。`full` のときは、あれば便利な補足情報がカタログにない場合だけ書く。`none` のときは空 |
 | `cited_dataset_ids` | 根拠にしたデータセットのID。`full`／`partial` のときは1件以上 |
 
 構造化出力では「coverage によって必須」を書けないので、⑤でアプリが確かめる（`src/lib/qa/validate-answer.ts`）。
@@ -576,6 +589,17 @@ export interface DatasetRetriever {
 - 引用IDは②の結果に含まれるものだけ残し、ほかは捨てる
 - `full`／`partial` なのに有効な引用が0件なら、`none` として扱う（根拠のない回答は出さない）
 - `partial` なのに `missing_data` が空なら、返答に問題があるとしてエラーにする
+- `full` の `missing_data` は残し、画面では「カタログにない補足情報」として出す（`partial` では「足りないデータ」）
+
+full と partial の線引き。answerer への指示（`src/lib/qa/prompt.ts` の `COVERAGE_RULE`）と、評価の正解の定義（`eval/qa-cases.json` の `coverage_rule`）に同じ文言で書く。3か所の一致は単体テストで確かめる（2026-12-03 に追加。評価で、問6の判定が役割によって full／partial に揺れたため）：
+
+```text
+full と partial の線引き：
+- 質問に答えるのに必要な列がそろっていれば full にする
+- あれば便利な補足情報がないだけなら、full のまま missing_data に挙げる
+- 質問が求める値そのものを出すのに要る列が欠けているときだけ partial にする
+例：「退会した顧客の傾向を調べたい」は、顧客の退会日・会員ランク・居住地域・登録日で、退会した会員と在籍中の会員を比べられるので full。退会理由はあれば便利な補足情報なので、full のまま missing_data に挙げる
+```
 - `none` のときは引用と `missing_data` を無視し、「カタログに該当するデータセットは見つかりませんでした」と表示する
 
 ### モデルと呼び出し
@@ -695,13 +719,16 @@ src/
                               to-rows.ts, suggester.ts, claude-suggester.ts, fake-suggester.ts, parse-final.ts, adoption.ts
     qa/                       retriever.ts, keyword-retriever.ts, load-datasets.ts, query-planner.ts, build-context.ts,
                               models.ts, prompt.ts, answer-schema.ts, claude-answerer.ts, fake-answerer.ts,
-                              validate-answer.ts, ask.ts（①〜⑤をつなぐ）, evaluate.ts（評価の指標）
+                              validate-answer.ts, ask.ts（①〜⑤をつなぐ）, evaluate.ts（評価の指標）, quota.ts（回数の上限）
     auth/                     require-user.ts, require-steward.ts
     supabase/                 env.ts, server.ts, proxy-session.ts, errors.ts（DBのエラーを日本語にする）
   types/database.ts
 supabase/migrations/          テーブル、権限、RLS、トリガー、DB関数
 scripts/generate-samples.mjs  サンプルCSVの生成
 scripts/eval-qa.ts            質問への回答の評価（本物のAPIを呼ぶ。手で実行）
+scripts/seed-steps.ts         サンプルの5つを公開する処理（開発用と本番用で共通）
+scripts/seed-dev-datasets.ts  開発用DBへのシード（公開中でも定義と違えば直す）
+scripts/seed-production-datasets.ts  本番DBへのシード（利用者が手で1回実行。公開中のものには触らない）
 eval/qa-cases.json            評価の質問と正解
 samples/                      生成したCSV
 tests/unit/                   単体テスト（node --test）

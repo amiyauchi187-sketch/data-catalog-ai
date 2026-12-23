@@ -1,6 +1,7 @@
 // 質問への回答（5.7）の単体テスト。本物のAPIとDBは呼ばず、偽の planner・answerer・読み取りを使う。
 // データはすべて架空のもの。
 
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BetaMessage } from '@anthropic-ai/sdk/resources/beta/messages/messages';
@@ -16,6 +17,7 @@ import type { CatalogReader, ColumnRow, DatasetRow } from '../../src/lib/qa/load
 import { createFakePlanner, normalizeKeywords, toQueryPlan } from '../../src/lib/qa/query-planner.ts';
 import type { Answerer } from '../../src/lib/qa/answer-schema.ts';
 import { NOT_FOUND_MESSAGE, validateAnswer } from '../../src/lib/qa/validate-answer.ts';
+import { ANSWERER_SYSTEM_PROMPT, COVERAGE_RULE } from '../../src/lib/qa/prompt.ts';
 
 // ---- 架空のカタログ ----
 
@@ -179,14 +181,14 @@ test('AIに送る根拠データは許可した項目だけで、個人情報の
 
 // ---- 回答の検証 ----
 
-test('範囲外の引用は捨て、有効な引用が0件の full は none として扱う', () => {
+test('範囲外の引用は捨て、有効な引用が0件の full は none として扱う。full の補足情報は残す', () => {
   const kept = validateAnswer(
-    { coverage: 'full', answer: '使えます', missing_data: ['無視される'], cited_dataset_ids: ['ds-orders', 'ds-other'] },
+    { coverage: 'full', answer: '使えます', missing_data: ['退会理由'], cited_dataset_ids: ['ds-orders', 'ds-other'] },
     ['ds-orders'],
   );
   assert.deepEqual(kept, {
     ok: true,
-    value: { coverage: 'full', answer: '使えます', missing_data: [], cited_dataset_ids: ['ds-orders'] },
+    value: { coverage: 'full', answer: '使えます', missing_data: ['退会理由'], cited_dataset_ids: ['ds-orders'] },
   });
 
   const none = validateAnswer({ coverage: 'full', answer: '使えます', missing_data: [], cited_dataset_ids: ['ds-other'] }, [
@@ -334,4 +336,28 @@ test('トークン数は iterations があればその合計（フォールバ�
       ['claude-opus-5-5', 200],
     ],
   );
+});
+
+// ---- full と partial の線引き（COVERAGE_RULE） ----
+
+test('線引きの文言は、answerer への指示・評価の正解の定義・設計書で同じ', () => {
+  assert.ok(ANSWERER_SYSTEM_PROMPT.includes(COVERAGE_RULE), 'answerer への指示に線引きが入っていません');
+  const cases = JSON.parse(readFileSync('eval/qa-cases.json', 'utf8')) as { coverage_rule?: string };
+  assert.equal(cases.coverage_rule, COVERAGE_RULE, 'eval/qa-cases.json の coverage_rule が指示と違います');
+  // Windows で改行が CRLF になっても比べられるようにそろえる
+  const design = readFileSync('docs/design.md', 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(design.includes(COVERAGE_RULE), 'docs/design.md の線引きが指示と違います');
+});
+
+test('full の補足情報は画面に渡し、none では出さない', async () => {
+  const { reader } = fakeReader({ 顧客: [ORDERS] });
+  const retriever = createKeywordRetriever(reader, createFakePlanner({ keywords: ['顧客'], domains: [] }));
+  const full = createFakeAnswerer({ coverage: 'full', answer: '使えます', missing_data: ['退会理由'], cited_dataset_ids: ['ds-orders'] });
+  const view = toAskView('質問', await askQuestion('質問', { retriever, answerer: full }));
+  assert.equal(view.coverage, 'full');
+  assert.deepEqual(view.missing_data, ['退会理由']);
+
+  const none = createFakeAnswerer({ coverage: 'none', answer: '', missing_data: ['天気'], cited_dataset_ids: [] });
+  const noneView = toAskView('質問', await askQuestion('質問', { retriever, answerer: none }));
+  assert.deepEqual(noneView.missing_data, []);
 });
